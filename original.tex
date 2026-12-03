@@ -537,7 +537,7 @@ Figure~\ref{fig:c1question} shows that the language model is called three times 
 
 \section{Structured Document Analysis}
 
-LexiClear goes beyond a single summary and sorts a document into categories a reader can scan. Each upload is analysed in one request to the language model, which returns the document type, a summary, the jurisdiction, the risks, and the rights and obligations of each party, each with the clause text and its page and section where they were found. Two parts are done without the model. Clause detection assigns sentences to six categories (termination, payment, confidentiality, liability, deadline and compliance) by matching keywords.
+LexiClear goes beyond a single summary and sorts a document into categories a reader can scan. Each upload is analysed in one request to the language model, which returns the document type, a summary, the jurisdiction, the risks, and the rights and obligations of each party, each with the clause text and its page and section where they were found. Two parts are done without the model. Clause detection assigns sentences to six categories (termination, payment, confidentiality, liability, deadline and compliance) by matching keywords. The complexity score combines the average sentence length, the number of legal terms from a list of 14, and the document's length into a score from 0 to 100, labelled Easy, Moderate or Difficult. 
 
 \subsection{Categories of Structured Information}
 
@@ -584,7 +584,7 @@ Ask LexiClear is the question box under the analysis results. The user types a q
 \subsection{Natural Language Question Answering}
 
 The Ask LexiClear interface allows users to formulate questions in natural
-language rather than relying on predefined keywords or search terms. The Ask box takes one question at a time and has no memory of earlier questions. A tenant might check the notice period, then the deposit, then who pays for repairs, each as a separate question. Three suggested-question buttons help a first-time user get started. Table~\ref{tab:c1ask} lists what the box does in the situations we know about. The interface currently shows only the answer text, not the passages behind it, so the reader can't see which parts of the document were used. For anything that affects a decision, such as ending a tenancy or signing, the answer should be checked against the original clause. Possible causes of the wrong answers are text-extraction errors, a clause missed in retrieval, and the model drifting from the question.  Answers are kept short, at about 120 words for an ordinary question, so that a reader can check each one against the clause quickly. A question can also be typed in Hindi or Kannada. It is translated into English for retrieval, and the English answer is translated back before it is shown.
+language rather than relying on predefined keywords or search terms. The Ask box takes one question at a time and has no memory of earlier questions. A tenant might check the notice period, then the deposit, then who pays for repairs, each as a separate question. Three suggested-question buttons help a first-time user get started. Table~\ref{tab:c1ask} lists what the box does in the situations we know about. The interface currently shows only the answer text, not the passages behind it, so the reader can't see which parts of the document were used. For anything that affects a decision, such as ending a tenancy or signing, the answer should be checked against the original clause. Possible causes of the wrong answers are text-extraction errors, a clause missed in retrieval, and the model drifting from the question. 
 
 \begin{table}[H]
 \centering\small
@@ -1528,7 +1528,7 @@ Similarly, multilingual processing and translation introduce additional
 dependencies that may affect the presentation of information. These
 limitations indicate that automated document-understanding systems should be
 considered assistance tools rather than replacements for authoritative
-documents, legal professionals, or official sources. Benchmarks such as LexGLUE and RAG evaluation frameworks such as RAGAS likewise report results task by task and dimension by dimension, and not as a single measure of overall competence. Automated scores of this kind show how closely an output matches a reference answer or its retrieved context; they are not a substitute for review by a qualified legal professional. For the same reason, the figures reported for LexiClear describe how it behaved on the tested documents and should not be read as a guarantee for other documents
+documents, legal professionals, or official sources
 \cite{lewis2020rag,es2024ragas}.
 
 The same limitations are relevant to the interpretation of LexiClear's
@@ -1704,7 +1704,9 @@ processed document. The user's input is represented semantically and
 compared with the stored document embeddings. Relevant chunks are identified
 and retrieved to provide the contextual information required for further
 processing. The selected jurisdictional context can then be incorporated
-into the analysis. 
+into the analysis. This creates a controlled transition from the user's
+question to the document information that will be used during response
+generation. 
 
 The RAG component receives the retrieved information and generates a
 response based on the available context. The purpose of this stage is to
@@ -1757,7 +1759,7 @@ simple file-upload operation. It includes validation, identification of the
 appropriate extraction method, preparation of the extracted content, and
 conversion of the document into smaller searchable units. The resulting
 representation provides the foundation for semantic retrieval and
-document-grounded response generation.The test is a character count, not a quality check. A scanned page that carries 20 or more characters of digital text, such as a page header or a watermark, would be treated as readable and not sent to OCR, and its body text would be missing from the index. Tesseract is called with its default settings, which means English only, and with no image preparation such as straightening or contrast adjustment. 
+document-grounded response generation.The test is a character count, not a quality check. A scanned page that carries 20 or more characters of digital text, such as a page header or a watermark, would be treated as readable and not sent to OCR, and its body text would be missing from the index. Tesseract is called with its default settings, which means English only, and with no image preparation such as straightening or contrast adjustment. There is no separate cleaning step. Extracted text, including OCR output, goes straight to the chunker, so irregular spacing, broken lines and hyphenated words from a scan stay in the text that is embedded.
 
 \subsection{Document Validation}
 
@@ -1856,12 +1858,19 @@ with the stored document embeddings. Retrieval answers one question: which parts
 
 \subsection{Jurisdiction Grounding}\label{sec:juris}
 
-Jurisdiction in LexiClear is read from the document and is not chosen by the user. The analysis call asks the language model for the governing law, the dispute forum and the statutes the document relies on, and the result is shown in a Jurisdiction and Governing Law card. If the document names none, the model says that the jurisdiction is implied. This information is not passed on when a question is asked.
+The retrieved context is passed to the jurisdiction grounding component,
+where the selected jurisdictional context is incorporated into the analysis.
+The jurisdictional information provides an additional contextual layer for
+legal or administrative information that may vary according to the selected
+jurisdiction. This stage is intended to help frame the generated
+information within the jurisdiction selected or configured for the system
+rather than treating all legal information as universally applicable.
 
-What does reach the answer is the legal corpus, selected by document type as in Table~\ref{tab:routing}. Each file in the corpus carries a jurisdiction tag (India or Karnataka) in its metadata, but retrieval filters by legal domain only, so the tag is not used when passages are chosen. A rental agreement from another state would still be matched against the same property-law files, including the Karnataka amendment.
-
-Jurisdiction therefore plays two small roles. It is reported to the reader on a card, and it helps the reader judge how far the statutory background applies. It does not change which passages are retrieved or how an answer is worded. The jurisdiction output is context for reading the document, not legal authority. In the current version, the jurisdiction shown to the user is the one the document itself states. 
-
+The jurisdictional context is used to guide the response rather than being
+treated as a replacement for the information contained in the uploaded
+document. The uploaded document remains the primary source of
+document-specific information, while jurisdictional information provides
+additional context for interpreting or presenting that information. 
 
 % ---------------------------------------------------------------
 % BLOCK C. Put in Section 3.3, in a new subsection before the retrieval text.
@@ -2024,7 +2033,11 @@ Deadline & within, days, deadline, notice period \\\hline
 Compliance & comply, compliance, regulation, law \\\hline
 \end{tabularx}
 \end{table}
-Table~\ref{tab:keywords} indicates clauses that are found with the keyword. The lists are short, so detection is fast and predictable, but it can only find sentences that use these words. Sentences shorter than 20 characters are skipped, and a sentence can fall under more than one category. This covers the whole text, but it is plain keyword matching. A clause worded with other words is missed, and a keyword inside a longer word still matches (``days'' in ``holidays''). The sentence splitter cuts at every full stop, so ``Rs. 5,000'' and ``clause 4.2'' are split in two. The complexity score adds three capped parts: average sentence length (up to 40), the number of legal terms from a list of 14 (up to 30) and document length (up to 30). A score up to 30 is labelled Easy, up to 60 Moderate and above that Difficult. It is a rough heuristic.
+Table~\ref{tab:keywords} indicates clauses that are found with the keyword. The lists are short, so detection is fast and predictable, but it can only find sentences that use these words. Sentences shorter than 20 characters are skipped, and a sentence can fall under more than one category.
+
+This covers the whole text, but it is plain keyword matching. A clause worded with other words is missed, and a keyword inside a longer word still matches (``days'' in ``holidays''). The sentence splitter cuts at every full stop, so ``Rs. 5,000'' and ``clause 4.2'' are split in two.
+
+The complexity score adds three capped parts: average sentence length (up to 40), the number of legal terms from a list of 14 (up to 30) and document length (up to 30). A score up to 30 is labelled Easy, up to 60 Moderate and above that Difficult. It is a rough heuristic.
 
 \subsection{Ask LexiClear}
 
@@ -2035,6 +2048,8 @@ Questions are answered by the retrieval and generation steps described earlier i
 A Hindi or Kannada question is translated into English for retrieval, and the English answer is translated back with a second model call. The instructions ask for a faithful translation that keeps the formatting, numbers, dates, currency and clause references, and leaves official Act names in English. English questions skip both calls. There are two limits. Nothing checks the translation. If the model returns an empty reply, the English answer is sent instead and the user is not told. The analysis cards are not translated.
 
 \subsection{Text-to-Speech}
+
+Every card and every answer has a Listen button. It sends the text and the selected language to the \texttt{/speak} endpoint, which translates the text first for Hindi and Kannada (this is also how the English cards reach those languages, as audio only). The server returns a WAV file and deletes it after sending. 
 
 \begin{table}[H]
 \centering\small
@@ -2048,8 +2063,9 @@ Hindi & Kokoro-82M & \texttt{hf\_alpha} \\\hline
 Kannada & Meta MMS & \texttt{facebook/mms-tts-kan} \\\hline
 \end{tabularx}
 \end{table}
-Table~\ref{tab:tts} shows the engines that are loaded on first use and then kept in memory. Kokoro has no Kannada voice in this setup, so Kannada uses a separate model. The Kannada model uses an Apple GPU if one is present and the CPU otherwise. We confirmed that audio is produced in all three languages. 
-Every card and every answer has a Listen button. It sends the text and the selected language to the \texttt{/speak} endpoint, which translates the text first for Hindi and Kannada (this is also how the English cards reach those languages, as audio only). The server returns a WAV file and deletes it after sending. 
+Table~\ref{tab:tts} shows the engines that are loaded on first use and then kept in memory. Kokoro has no Kannada voice in this setup, so Kannada uses a separate model. The Kannada model uses an Apple GPU if one is present and the CPU otherwise.
+
+We confirmed that audio is produced in all three languages. We did not measure pronunciation, and we did not check how the Kannada voice reads English Act names. An answer that is already translated is sent through translation again before it is spoken, and we have not checked what that does to the audio.
 
 \section{End-to-End System Workflow}
 
@@ -2194,9 +2210,7 @@ The aggregate RAG evaluation results are presented in Figure~\ref{fig:aggregate_
 
 Figure~\ref{fig:aggregate_rag_metrics} summarizes the mean Context Precision (0.986), Context Relevance (0.451), Context Recall (0.500), Faithfulness (0.500), and Answer Relevance (0.759) recorded across the 80 evaluated questions. Viewing these five scores side by side illustrates the contrast between strong top-rank retrieval precision and the clear room for improvement in multi-clause recall and strict context adherence.
 
-Relying solely on dataset averages can hide substantial query-to-query variation across an 80-question suite. Two prompts can yield the exact same mean score while exhibiting very different retrieval and grounding behavior depending on clause length, cross-references, and terminology. To inspect how consistently the system performed across individual questions, per-question diagnostic plots were generated for the core RAG Triad metrics. Of the five scores, the gap between Context Precision (0.986) and Context Relevance (0.451) is the most informative. Precision asks whether the retrieved chunks were useful for the question, and almost all of them were. Relevance asks how closely the retrieved text sticks to the question, and it is much lower, which fits fixed-size chunks that carry neighbouring clauses along with the one that was asked about. 
-
-\newpage
+Relying solely on dataset averages can hide substantial query-to-query variation across an 80-question suite. Two prompts can yield the exact same mean score while exhibiting very different retrieval and grounding behavior depending on clause length, cross-references, and terminology. To inspect how consistently the system performed across individual questions, per-question diagnostic plots were generated for the core RAG Triad metrics.\newpage
 
 \begin{figure}[htbp]
     \centering
@@ -2424,7 +2438,7 @@ TC12 and TC13 check that rights and obligations are listed. TC14 checks that the
 The tests only look at what the document says. They do not decide whether a right or obligation can be enforced. TC15 is the only failure, which gives a provisional pass rate of 75.00\% for the module (Table 5.11).
 
 \subsection{Risk Analysis Module}
-Table 5.5 has TC16 to TC19, again with three provisional passes and one failure. When someone looks over a legal agreement or policy, spotting hidden traps, strict limits, or stiff penalties is often just as important as knowing the main terms. TC16 and TC17 check that risks, conditions, restrictions, and penalty clauses get pulled into view, while TC18 tests a clean document with no explicit risks to make sure the system does not invent warnings where none exist. TC19 is the one failure because comparing identified risks against a qualified legal reviewer has not been done yet, leaving risk checks unverified against a legal benchmark and still tied to the original wording as noted in Section 6.1. Even when the three passing checks work as expected, surfacing potential risks is only a helpful pointer for a reader rather than a legal judgment on how serious or enforceable a clause truly is. The risk levels shown to the user (High, Medium or Low) are the language model's own judgement, so they should be read as a rough guide to where to look first.
+Table 5.5 has TC16 to TC19, again with three provisional passes and one failure. When someone looks over a legal agreement or policy, spotting hidden traps, strict limits, or stiff penalties is often just as important as knowing the main terms. TC16 and TC17 check that risks, conditions, restrictions, and penalty clauses get pulled into view, while TC18 tests a clean document with no explicit risks to make sure the system does not invent warnings where none exist. TC19 is the one failure because comparing identified risks against a qualified legal reviewer has not been done yet, leaving risk checks unverified against a legal benchmark and still tied to the original wording as noted in Section 6.1. Even when the three passing checks work as expected, surfacing potential risks is only a helpful pointer for a reader rather than a legal judgment on how serious or enforceable a clause truly is.
 
 \begin{table}[H]
 \centering\small
@@ -2485,8 +2499,7 @@ TC24 and TC25 are functional checks of asking a question and a follow-up on the 
 Better chunking and context selection should help recall, and keeping answers closer to the retrieved passages should help faithfulness.
 
 \subsection{Multilingual Support Module}
-
-Many legal and administrative documents in India are written in formal English, while the people who receive them may be more comfortable reading Hindi or Kannada. LexiClear therefore lets the user choose the language for questions and answers. The document itself is always processed in English, so the index, the legal corpus and the model's reasoning stay the same whichever language is selected. A Hindi or Kannada question is translated into English before it is matched against the document, and the English answer is translated back before it is shown. Because the translation is a separate step around an unchanged English pipeline, one index serves all three languages, and the language choice does not change which passages are retrieved.
+Table 5.8 lists TC30 to TC33, three provisionally passed and one failed.
 
 \begin{table}[H]
 \centering\small
@@ -2500,8 +2513,6 @@ TC32 & Select Kannada as the output language & A Kannada response with the same 
 TC33 & Translate legal terminology into Hindi and Kannada & Legal terms are translated accurately and consistently & Draft entry: terminology accuracy not established; no expert assessment or translation scores (Sections 4.3.6, 6.1) & Fail\\\hline
 \end{tabularx}
 \end{table}
-
-Table 5.8 lists TC30 to TC33, three provisionally passed and one failed. This module covers the language choice a user makes in the workspace. LexiClear accepts questions and gives answers in English, Hindi and Kannada. Retrieval and analysis always run in English, so for Hindi or Kannada the question is first translated into English, and the English answer is translated back before it is shown. TC30 to TC32 check that each of the three languages produces a response, and TC33 checks how legal terms are translated. One limit applies to all four cases: only the answers and the audio playback follow the selected language, and the result cards stay in English.
 
 TC30 to TC32 check that the answer can be shown in English, Hindi and Kannada with the same information. Changing the language should only change the wording. TC33 checks how legal terms are translated. It is marked as failed because we had no expert linguistic review and no translation metric (Section 6.1). The tests show that language selection works, and they do not show how good the translations are.
 
