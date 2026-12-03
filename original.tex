@@ -4,6 +4,21 @@
 \usepackage{setspace}
 \usepackage{times}
 \usepackage{tikz}
+\usepackage{xurl}
+\usetikzlibrary{arrows.meta, positioning}
+\usetikzlibrary{calc}
+
+% Page border: 1 cm inset from every edge, 3pt thick
+\newcommand{\pageborder}{%
+  \begin{tikzpicture}[remember picture, overlay]
+    \draw[line width=3pt]
+      ($(current page.north west)+(1cm,-1cm)$)
+      rectangle
+      ($(current page.south east)+(-1cm,1cm)$);
+  \end{tikzpicture}}
+
+\newcommand{\qaAcc}{76\%}
+\newcommand{\ansRel}{0.76}
 \usepackage[T1]{fontenc}
 \usepackage[protrusion=false]{microtype}  % protrusion pushes characters past the right margin
 \usepackage{graphicx}
@@ -119,13 +134,12 @@
 
 % -------- Acknowledgement --------
 
-\chapter*{\centering\Large\bfseries ACKNOWLEDGEMENT}
+\chapter*{\centering\Large\bfseries ACKNOWLEDGEMENT}\pageborder
 \addcontentsline{toc}{chapter}{ACKNOWLEDGEMENT}
 \pagestyle{frontmatter}
   \begin{spacing}{1.65}
 
 \noindent It is our pleasure to express our heartfelt thanks to \textbf{Dr. Pradeep Udupa, Associate Professor, Department of CSE(AIML)}, for his supervision and guidance, which enabled
-Department of CSE(AIML), for his supervision and guidance, which enabled
 us to understand and develop this project.
 
 \noindent We are indebted to \textbf{Dr. Chanchal Antony, Head of Department, CSE(AIML)}, and \textbf{Dr. Ashok Kumar T,
@@ -198,22 +212,11 @@ Legal documents are written for lawyers, but the people who have to sign them us
 
 \chapter{Introduction}
 
-This chapter introduces the motivation, technical foundation, and overall scope of LexiClear: Making Legal Language Accessible Through AI. The chapter discusses the challenges that are associated with understanding legal documents and explains how Artificial Intelligence (AI), Natural Language Processing (NLP), document processing, Optical Character Recognition (OCR), semantic retrieval, and Retrieval-Augmented Generation (RAG) can be used to solve these problems. The chapter also introduces the major components that are part of LexiClear, including structured document analysis, jurisdiction grounding, Ask LexiClear, multilingual translation, and text-to-speech support.
+This chapter introduces the motivation, technical foundation, and overall scope of LexiClear: Making Legal Language Accessible Through AI. This chapter says why we built LexiClear and gives a short overview of its parts: text extraction with OCR, retrieval, answer generation, structured analysis, the legal corpus, translation and speech. Each part is described properly in Chapter~\ref{ch:method}.
 
 \section{Background and Motivation}
 
-Legal and administrative documents has an important role in personal,
-professional, financial, and institutional activities. Individual regularly recieve document such as rental agreements, employment contracts, insurance
-policies, loan documents, government notifications, organizational policies,
-and service agreements. These documents has important information
-concerning rights, responsibilities, obligations, conditions, restrictions and 
-deadlines. Where these important information are really important from prespective of the individuals where the in-activity can have dire consequences.
-
-Though such documents are important, their content is often difficult for
-normal users to understand. Legal and administrative documents are
-generally written using formal terminology and precise language. They may
-contain lengthy sentences, complex clauses, exceptions, cross-references,
-and domain-specific expressions. Consequently, users may understand the
+People meet legal paperwork more often than they expect: rental agreements, employment contracts, insurance policies, loan papers and government notices. These documents set out rights, duties, conditions and deadlines, and missing one of them can be costly. The wording is formal, the sentences are long, and exceptions and cross-references are spread over several pages, so a reader without legal training often cannot tell what they have agreed to. Consequently, users may understand the
 general purpose of a document while still having difficulty identifying the
 specific conditions, responsibilities, or restrictions that apply to them \cite{charrow1979}.
 
@@ -295,11 +298,12 @@ user's information requirement. Instead of requiring users to manually
 search through a document, an AI-assisted system can process the document
 and provide mechanisms for retrieving and presenting relevant information \cite{mahoney2019,bommarito2018lexnlp}.
 
-LexiClear uses language technology at four points. It extracts text from the document, turns that text into numerical representations that capture meaning, finds the passages closest to a user's question, and has a language model write an answer from those passages. The first three are classic NLP and information retrieval. The last is where a generative model comes in, and it's also where the risk lies, since a model left alone can produce a fluent answer that the document doesn't support. That is why the system generates its answers from the retrieved text and not from the model's own general knowledge. The sections below look at each of these roles in turn.
+LexiClear uses a language model at two points: once to analyse the uploaded file, and again for every question. Text extraction, chunking, embeddings and retrieval are classical NLP and information retrieval, and no language model is involved in them.
 
 \subsection{Role of Artificial Intelligence in Document Understanding}
 
-In LexiClear the language model has two jobs, and only one of them is answering questions. The first is analysing the whole document. When a file is uploaded, a single request sends its full text to the model, which returns the document type, a summary, the jurisdiction, the risks, and the obligations and rights of each party as structured JSON. The analysis step started out as six separate requests, one per category, each resending the whole document. On Groq's on-demand tier, which allows roughly 8,000 tokens per minute, that regularly triggered rate-limit errors, so we merged the six into one call. Using the model at both points, and not only to generate text, is what lets the system give a structured overview of a document and also answer specific questions about it.
+The analysis call returns the document type, a summary, the jurisdiction, the risks, and the obligations and rights of each party as JSON. It sends only the first 12,000 characters of the document text, so on a long document the later pages are not analysed (Section~\ref{sec:analysis}). % CHECK: 12,000 characters, MAX_DOCUMENT_CHARS in consolidated_analysis.py
+The analysis started as six separate calls, one per category, each resending the document. On Groq's on-demand tier, which allows roughly 8,000 tokens per minute, this produced rate-limit errors (HTTP 429), so we merged the six into one call.
 The resulting system can therefore support both structured document analysis
 and interactive question answering \cite{mahoney2019,pramanik2025}.
 
@@ -336,9 +340,7 @@ questions using simpler or different language \cite{reimers2019sbert}.
 
 \subsection{Generative AI and Language Models}
 
-Generative models produce new text from a prompt, which is what makes them useful here and also what makes them risky. LexiClear doesn't trust the model to know the answer. It gives the model the retrieved passages together with rules for using them: the uploaded document is the primary source, the legal corpus is used only when it is relevant, nothing unsupported by either may be added, and if the document lacks the information the model must say so in a fixed sentence. If the document and the legal corpus seem to disagree, the model has to point out the difference instead of quietly correcting the document. Temperature is set to 0.2 to keep the output close to the source text.
-
-These are instructions, not guarantees. A language model also carries general knowledge from training, and some of it can leak into an answer that sounds as if the document supports it. Our evaluation shows the same thing: answer relevance averaged about 0.73 across three test documents, so some answers were still off target even with retrieval and an explicit prompt.
+A generative model writes fluent text whether or not the document supports it. LexiClear therefore gives the model the retrieved passages together with a fixed set of rules (Table~\ref{tab:prompt}): the uploaded document is the primary source, the legal corpus is used only when relevant, nothing unsupported may be added, and if the document lacks the answer the model must say so in one fixed sentence. The temperature is 0.2. These are instructions and not guarantees. In our evaluation the answer relevance was \ansRel{} (Chapter~\ref{ch:results}), so some answers were still off target even with retrieval and the prompt rules.
 LexiClear therefore combines generation with semantic retrieval and
 Retrieval-Augmented Generation so that relevant document content can be
 provided as context during response generation \cite{basha2024,lewis2020rag}.
@@ -366,8 +368,29 @@ document-understanding workflow \cite{pramanik2025}.
 
 \subsection{PDF Document Processing}
 
-A PDF can hold typed text, scanned page images, or both in the same file. LexiClear reads each page with PyPDF first, and any page that returns almost no text is treated as a scan and sent to OCR. This page-by-page check is why a mixed document works without the user having to say what kind it is. The text is then split into chunks for retrieval. This stage does not interpret what the document means. It only produces clean input for the later stages, which Section 3.2 describes in full. Instead, it prepares the document content so that the subsequent
-AI-based components can operate on it.
+A PDF can hold typed text, scanned page images, or both in the same file. LexiClear reads each page with PyPDF first, and any page that returns almost no text is treated as a scan and sent to OCR. Because the check is made page by page, a PDF that mixes typed and scanned pages needs nothing from the user. The text is then split into chunks (Section~\ref{sec:ingestion}).
+
+\begin{table}[H]
+\centering\small
+\caption{How each kind of uploaded file is read}\label{tab:c1read}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{3.0cm}|>{\raggedright\arraybackslash}p{3.3cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{2.6cm}|}
+\hline
+\textbf{Input} & \textbf{Test} & \textbf{Reader} & \textbf{Recorded as}\\
+\hline
+PDF page with text & 20 or more characters from PyPDF & PyPDF & text page, \texttt{ocr\_used} false\\
+\hline
+PDF page without text & fewer than 20 characters & Page rendered at 2x with PyMuPDF, then read by Tesseract with English default settings and no image clean-up & \texttt{ocr\_used} true\\
+\hline
+DOCX file & file extension & python-docx: paragraphs first, then tables with the cells of a row joined by ``\,|\,'' & one page\\
+\hline
+Image (PNG, JPG, JPEG, WEBP, TIFF, BMP) & file extension & OCR % CHECK: confirm in loader.py that images go to Tesseract
+ & one page\\
+\hline
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:c1read} shows that the only thing separating a typed page from a scan is a count of 20 characters. A scanned page that also carries a typed header or watermark of 20 or more characters is therefore treated as readable, and the body of that page is missed. We did not test how often this happens.
+
 
 \subsection{Optical Character Recognition}
 
@@ -398,10 +421,30 @@ remaining focused on the relevant portion of the document.
 Document processing and OCR provide the foundation for the remaining
 LexiClear workflow. If relevant document content cannot be extracted
 correctly, later stages such as semantic retrieval and response generation
-may also be affected. LexiClear therefore combines direct PDF text extraction with OCR-based
-processing to support different types of uploaded documents. The resulting
-text is then prepared for semantic representation and retrieval, connecting
-the original document with the subsequent document-understanding stages.
+may also be affected. Once the text is extracted, the system has to find the passages that matter for a question. LexiClear searches two places: the uploaded document and a shared legal corpus. Table~\ref{tab:c1indexes} compares them.
+
+\begin{table}[H]
+\centering\small
+\caption{The two vector indexes that retrieval draws on}\label{tab:c1indexes}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{2.6cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Property} & \textbf{Document index} & \textbf{Legal corpus index}\\
+\hline
+Holds & The chunks of the one uploaded file & 15 legal PDFs (Section~\ref{sec:corpus})\\
+\hline
+Built & For each upload, in a background task after \texttt{/analyze} & Once, and shared by all sessions\\
+\hline
+Stored in & \texttt{vector\_db/<session\_id>}, with \texttt{chroma\_docs} as a fallback & \texttt{chroma\_legal}\\
+\hline
+Retrieval & MMR: five chunks chosen from the 20 nearest & The three closest passages per legal domain, duplicates removed\\
+\hline
+Chosen by & The question & The document type found during analysis\\
+\hline
+\end{tabularx}
+\end{table}
+
+The document index belongs to one session, while the corpus index is built once and shared. Abandoned sessions are not deleted automatically: only a call to \texttt{DELETE /session/\{id\}} removes an upload and its index, and a clean-up of old sessions is still a TODO in \texttt{api.py}.
+
 
 \section{Semantic Retrieval and RAG}
 
@@ -414,34 +457,87 @@ requirement. LexiClear addresses this requirement through semantic retrieval
 and Retrieval-Augmented Generation (RAG).
 
 Traditional document search commonly relies on matching words or phrases
-between a query and the document. Keyword search fails when the user and the document use different words for the same thing. A tenant might ask "Can my landlord make me leave early?" while the agreement says the lessor may "terminate the tenancy" and the lessee must "vacate the premises". Almost none of the words match, so a keyword search finds nothing. LexiClear instead converts both the question and each chunk of the document into vectors with all-MiniLM-L6-v2 and retrieves the chunks whose vectors lie closest to the question. For each question, the five closest chunks from the document are retrieved.
+between a query and the document. Keyword search fails when the user and the document use different words for the same thing. A tenant might ask "Can my landlord make me leave early?" while the agreement says the lessor may "terminate the tenancy" and the lessee must "vacate the premises". Almost none of the words match, so a keyword search finds nothing. \subsection{The Keyword Problem}
 
-\subsection{Limitations of Keyword-Based Search}
+A keyword search matches the words of the question against the words of the document. A tenant who asks how to ``end'' an agreement will not match a clause headed ``termination''. Our users are the people least likely to know the formal wording, so LexiClear retrieves by meaning and not by spelling. 
 
-Keyword search matches the words in a question against the words in a document. That works when the user already knows the document's terminology, and it breaks when they don't. Someone asking how an agreement can be "ended" will not match a clause headed "termination", and a question about "advance notice" will not match "notice period". Our users are the people least likely to know the formal wording, so this is the main case the system has to handle. It is why LexiClear retrieves by meaning, as described in the next section, and not by exact words.
+\begin{table}[H]
+\centering\small
+\caption{Examples of the gap between a question and the clause that answers it}\label{tab:c1gap}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{4.6cm}|>{\raggedright\arraybackslash}p{4.4cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{How a tenant might ask} & \textbf{How the clause is worded} & \textbf{Words they share}\\
+\hline
+How do I end the agreement? & Termination & none\\
+\hline
+How long before I leave must I tell the landlord? & Notice period & none\\
+\hline
+Will I get my deposit back? & Refund of the security deposit & ``deposit''\\
+\hline
+What happens if I pay late? & Default in payment of rent & none\\
+\hline
+\end{tabularx}
+\end{table}
 
-\subsection{Semantic Embeddings}
+Table~\ref{tab:c1gap} gives four examples of the gap. They are examples we wrote to show the problem and were not taken from the test documents. In three of the four rows the question and the clause share no word at all, so a keyword search would return nothing. Only the deposit question has a word in common, and even there the match is on a single word.
 
-An embedding model turns a piece of text into a list of numbers, so that texts with similar meaning end up close together. LexiClear uses all-MiniLM-L6-v2, which produces a 384-dimensional vector for each input. The model is loaded once, the first time it's needed, and reused for every later request. Each chunk of the document is embedded when the document is indexed, and each question is embedded with the same model when it is asked, so the two can be compared directly. Chunks are the unit of retrieval, and the five closest to the question go on to the language model. This is how a question about how an agreement can be "ended" can still reach a clause about "termination".
+\subsection{Embeddings and Retrieval}
 
-\subsection{Vector-Based Retrieval}
+We use the sentence-transformers model all-MiniLM-L6-v2, which turns a piece of text into a 384-dimensional vector. % CHECK: 384 dimensions is a property of the model, verify on the model card
+The model is loaded once, the first time it is needed, and reused for every later request. Each chunk is embedded when the document is indexed in ChromaDB, and each question is embedded with the same model when it is asked, so the two can be compared directly. Retrieval uses maximal marginal relevance (MMR): the 20 nearest chunks are fetched and five are kept that are relevant to the question but not near-copies of each other, because contracts often repeat a clause in slightly different words. Table~\ref{tab:c1settings} lists the settings and what each one means for the reader of an answer.
 
-Semantic representations can be stored and searched using a vector-based
-retrieval mechanism. When a question arrives, it is embedded with the same model and compared against the chunks of the uploaded document. LexiClear does not simply take the nearest five. It uses maximal marginal relevance (MMR): the 20 closest candidates are fetched, and five are chosen that are relevant to the question but not near-copies of each other. This is meant to stop the model being handed the same clause repeated in slightly different words, which is common in contracts. Each chunk goes to the model with its source, page number and, where one was detected, its section number, so the answer can cite where it came from. Sending five chunks instead of the whole document also keeps each request small, which matters on a rate-limited API. The cost is that the answer can only be as good as the retrieval: if the right clause is not among the five, the model never sees it. There are two types of vector databases where there is one is named document index which is used for hold the chunks that are acquired from the document. Other one is the legal corpus index, whereas this is used for storing the legal documents such as acts, rules, amendments as such.
+\begin{table}[H]
+\centering\small
+\caption{Retrieval settings and what each one means in practice}\label{tab:c1settings}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{3.6cm}|>{\raggedright\arraybackslash}p{2.8cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Setting} & \textbf{Value} & \textbf{Meaning in practice}\\
+\hline
+Chunk size & 800 characters & Roughly a short paragraph per chunk\\
+\hline
+Chunk overlap & 150 characters & A clause cut at a chunk boundary still appears whole in one of the two chunks, unless it is longer than the overlap\\
+\hline
+Candidates fetched & 20 & The pool from which MMR picks\\
+\hline
+Chunks returned & 5 & The model never sees more than five chunks of the document for one question\\
+\hline
+Relevance threshold & none & Five chunks come back even when none of them answers the question\\
+\hline
+Legal passages & 3 per domain & Up to six when two domains are searched\\
+\hline
+\end{tabularx}
+\end{table}
 
-\subsection{Retrieval-Augmented Generation}
+Table~\ref{tab:c1settings} indicates row to notice which is the missing relevance threshold. Because retrieval never returns an empty result, the model is the only place where ``the document does not say'' can be decided, and that is why the prompt contains a fixed sentence for it. Each chunk goes to the model with its source, page number and, where one was detected, its section number, so the answer can cite where it came from. Sending five chunks instead of the whole document also keeps each request small, which matters on a rate-limited API. The cost is that the answer can only be as good as the retrieval: if the right clause is not among the five, the model never sees it. LexiClear keeps two vector indexes. The document index holds the chunks of the uploaded file, and a new one is created for each upload.
 
-In LexiClear, retrieval-augmented generation draws on two sources. The first is the user's own document, searched as described in 1.4.3. The second is a corpus of 15 Indian legal PDFs, and which part of it is searched depends on the type of document. During analysis each upload is classified, for example as a rental agreement, an employment contract or an NDA, and the document type decides which legal domains are consulted. A rental agreement is checked against property law and contract law, an employment contract against labour law and contract law, and a document of unknown type against a general set. From each domain the three closest passages are taken, and duplicates are removed. The model receives both sets of passages, the document first, and is told to treat the uploaded document as the primary source. This does not make the answers correct. Extraction errors, a missed clause or the model's own habits can all still affect the result, so LexiClear presents its output as an explanation of the document and not as legal advice.
+\subsection{Retrieval-Augmented Generation and Its Limits}
 
-\subsection{Importance of Retrieval for Legal Documents}
+Retrieval uses the two indexes in Table~\ref{tab:c1indexes}. Which legal domains are searched depends on the document type found during analysis. A rental agreement is checked against property law and contract law, an employment contract against labour law and contract law, a consumer notice against consumer law and contract law, an NDA against privacy and contract law, a service agreement against contract law, and any other document against a general set. The model is told to treat the uploaded document as the primary source. Figure~\ref{fig:c1question} follows one question through the whole path, using a Kannada question as the example.The other is the legal corpus index, which is built once from the 15 legal PDFs and shared by every session. Eight of these are long texts of 25 to 53 pages, one is a five-page Karnataka amendment and six are single-page extracts, so an answer that draws on the corpus reflects only the sections that were included and not the whole Act.
 
-Legal documents rarely keep an answer in one place. A clause on early termination may depend on a notice period defined pages earlier, or on a penalty clause further on. LexiClear handles part of this problem: chunks overlap by 150 characters so a clause cut at a boundary isn't lost, and MMR retrieval brings back a spread of passages instead of five copies of the same one. It does not handle all of it. Retrieval returns only five chunks, so if an answer needs a clause that the best-matching text merely refers to, that clause may never be retrieved. This is one reason we treat the output as an explanation to check against the document, not a final reading of it. It enables users to interact with complex
-documents using natural-language questions while allowing generated
-explanations to be based on relevant content retrieved from the uploaded
-source.
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, text width=11.2cm, inner sep=4pt, font=\small},
+  arr/.style={-{Stealth[length=2.2mm]}, thick},
+  node distance=0.5cm]
+\node[box] (a) {1. A question is typed in the Ask box with Kannada selected (for example ``What is my notice period?'', written in Kannada)};
+\node[box, below=of a] (b) {2. The language model translates the question into English, only so that it can be matched against the index};
+\node[box, below=of b] (c) {3. The question is embedded with all-MiniLM-L6-v2 and the document index returns five chunks chosen from the 20 nearest by MMR};
+\node[box, below=of c] (d) {4. The document type found during analysis selects the legal domains, for a rental agreement property and contract law};
+\node[box, below=of d] (e) {5. The legal corpus returns the three closest passages per domain, with duplicates removed};
+\node[box, below=of e] (f) {6. The prompt holds the document block, the legal block and the rules, at temperature 0.2, and the model writes an English answer of about 120 words};
+\node[box, below=of f] (g) {7. The code appends the legal sources, then a second call translates the answer into Kannada (the English answer is kept if the translation is empty)};
+\node[box, below=of g] (h) {8. The answer is shown. Listen sends its text to \texttt{/speak}, which generates the audio with facebook/mms-tts-kan};
+\foreach \x/\y in {a/b,b/c,c/d,d/e,e/f,f/g,g/h} \draw[arr] (\x) -- (\y);
+\end{tikzpicture}
+\caption{The path of one Kannada question through LexiClear}\label{fig:c1question}
+\end{figure}
+
+Figure~\ref{fig:c1question} shows that the language model is called three times for one Kannada question: to translate the question, to answer it, and to translate the answer back. An English question skips the first and third call. The figure is an illustrative example and not an logged run. We present the output as an explanation to check against the document and not as legal advice.
+
 \section{Structured Document Analysis}
 
-LexiClear goes beyond a single summary and sorts a document into categories a reader can scan. Each upload is analysed in one request to the language model, which returns the document type, a summary, the jurisdiction, the risks, and the rights and obligations of each party, each with the clause text and its page and section where they were found. Two parts are done without the model. Clause detection assigns sentences to six categories (termination, payment, confidentiality, liability, deadline and compliance) by matching keywords. The complexity score combines the average sentence length, the number of legal terms from a list of 14, and the document's length into a score from 0 to 100, labelled Easy, Moderate or Difficult. The keyword approach is simple and predictable, but it has the weakness Section 1.4.1 describes: a clause that uses unusual wording will be missed. Every item links back to the original text, so the user can check it against the document.
+LexiClear goes beyond a single summary and sorts a document into categories a reader can scan. Each upload is analysed in one request to the language model, which returns the document type, a summary, the jurisdiction, the risks, and the rights and obligations of each party, each with the clause text and its page and section where they were found. Two parts are done without the model. Clause detection assigns sentences to six categories (termination, payment, confidentiality, liability, deadline and compliance) by matching keywords.
 
 \subsection{Categories of Structured Information}
 
@@ -449,29 +545,37 @@ The structured analysis in LexiClear organizes relevant document information
 into categories such as summary, key clauses, risks, obligations, rights, and
 required actions. These categories provide different perspectives on the
 same document and allow users to examine information according to their
-specific requirements. A summary provides a general overview of the document, while key clauses
-highlight provisions that may be important for understanding its contents.
+specific requirements. 
 Obligations and rights help distinguish responsibilities assigned to the
 parties involved, while risks and required actions provide information about
 conditions or steps that may require particular attention.
 
 \subsection{Importance of Structured Analysis}
 
-The structured presentation of document information can reduce the effort
-required to locate important content in lengthy documents. Instead of relying
-entirely on manual reading, users can first examine the organized information
-and then refer to the corresponding portions of the original document for
-further details. This approach also complements the semantic retrieval and question-answering
-capabilities of LexiClear. While retrieval allows users to obtain information
-in response to specific questions, structured analysis provides a predefined
-view of important document elements. The two approaches therefore support
-different forms of document exploration.
+\begin{table}[H]
+\centering\small
+\caption{Where each analysis output comes from}\label{tab:c1outputs}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{3.2cm}|>{\raggedright\arraybackslash}p{3.0cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Output} & \textbf{Produced by} & \textbf{What it contains}\\
+\hline
+Summary & One model call & Markdown with fixed headings (Document Type, Parties Involved, Key Obligations, Important Dates, Financial Terms, Termination Conditions, Major Risks) and an executive summary of five to ten lines; ``Not explicitly mentioned'' where the document is silent\\
+\hline
+Risks & One model call & Category, level (High, Medium or Low), the clause quoted, an explanation, the impact and a recommendation; the fixed sentence ``No significant legal risks detected.'' when there are none\\
+\hline
+Obligations and rights & One model call & Grouped as tenant, landlord or shared, each with the clause, section and page % CHECK: whether the interface shows page and section
+\\
+\hline
+Jurisdiction & One model call & Governing law, dispute forum and statutes cited, or ``implied''\\
+\hline
+Clause lists & Keyword matching in code & Six categories of plain sentences, with no page or section\\
+\hline
+Complexity score & Formula in code & 0 to 100, from sentence length (up to 40 points), the count of 14 legal terms (up to 30) and length (up to 30); Easy up to 30, Moderate up to 60, otherwise Difficult\\
+\hline
+\end{tabularx}
+\end{table}
 
-\subsection{Role in Document Understanding}
-
-Structured document analysis is intended to improve accessibility and
-comprehension rather than replace detailed examination of the source
-document. A clause rarely means what it says on its own. A termination clause may rely on a notice period defined pages earlier, and an exception further on can change who pays a penalty. LexiClear's structured output does not capture this. The risks, obligations and rights come from a single model call over the whole document, and the six clause categories (termination, payment, confidentiality, liability, deadline and compliance) come from keyword matching, so a clause worded unusually can be missed and a keyword hit says nothing about the exceptions attached to it. Each item therefore carries the clause text with its page and section, where these were found, so the reader can go back to the source and read the surrounding provisions. When the summary leaves a question open, Section 1.6 describes how the user can ask it directly and get an answer built from retrieved passages of the same document.
+Table~\ref{tab:c1outputs} makes a point that the clause lists are the only output with no model behind it, and also the only one without a page or section. A clause also depends on its context: a termination clause may rely on a notice period defined pages earlier, and keyword matching does not capture that. The analysis itself reads only the first 12,000 characters of the document. The risks, obligations and rights come from a single model call over the whole document, and the six clause categories (termination, payment, confidentiality, liability, deadline and compliance) come from keyword matching, so a clause worded unusually can be missed and a keyword hit says nothing about the exceptions attached to it. Each item therefore carries the clause text with its page and section, where these were found, so the reader can go back to the source and read the surrounding provisions. When the summary leaves a question open, Section 1.6 describes how the user can ask it directly and get an answer built from retrieved passages of the same document.
 
 \section{Ask LexiClear}
 
@@ -480,29 +584,54 @@ Ask LexiClear is the question box under the analysis results. The user types a q
 \subsection{Natural Language Question Answering}
 
 The Ask LexiClear interface allows users to formulate questions in natural
-language rather than relying on predefined keywords or search terms. A user
-can ask about a particular clause, condition, responsibility, restriction, or
-other information contained in the uploaded document. The question is then
-used as the input for the retrieval process. This approach makes document interaction more flexible because users can
-focus on what they want to know rather than determining where the relevant
-information is located in the document. It is particularly useful when the
-user is unfamiliar with the structure or terminology of the uploaded
-document.
+language rather than relying on predefined keywords or search terms. The Ask box takes one question at a time and has no memory of earlier questions. A tenant might check the notice period, then the deposit, then who pays for repairs, each as a separate question. Three suggested-question buttons help a first-time user get started. Table~\ref{tab:c1ask} lists what the box does in the situations we know about. The interface currently shows only the answer text, not the passages behind it, so the reader can't see which parts of the document were used. For anything that affects a decision, such as ending a tenancy or signing, the answer should be checked against the original clause. Possible causes of the wrong answers are text-extraction errors, a clause missed in retrieval, and the model drifting from the question.  Answers are kept short, at about 120 words for an ordinary question, so that a reader can check each one against the clause quickly. A question can also be typed in Hindi or Kannada. It is translated into English for retrieval, and the English answer is translated back before it is shown.
 
-\subsection{Document-Grounded Responses}
+\begin{table}[H]
+\centering\small
+\caption{What the Ask box does in different situations}\label{tab:c1ask}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{5.0cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Situation} & \textbf{What happens}\\
+\hline
+A question is sent before the index is ready & The API answers HTTP 409 until the background indexing has finished\\
+\hline
+The session ID is not in the expected format & The request is rejected\\
+\hline
+The retrieved passages do not contain the answer & The model replies with one fixed sentence, ``The uploaded document does not provide enough information to answer this question.''\\
+\hline
+The document and the legal corpus seem to disagree & The model is told to point out the difference and not to correct the document silently\\
+\hline
+The question is in Hindi or Kannada & Two extra model calls, one to translate the question and one to translate the answer\\
+\hline
+An answer is shown & The API returns the sources (page, section, chunk text, document or legal knowledge), but the interface does not display them\\
+\hline
+\end{tabularx}
+\end{table}
 
-After a question is submitted, the system identifies relevant document
-content through semantic retrieval. The retrieved sections are provided as
-context to the generation component, which produces a response based on the
-available document information. Asking several questions about the same document is the main reason for the Ask box: a tenant might check the notice period, then the deposit, then who pays for repairs, each in a separate question. The answers have limits, and they showed up in our testing. Across 240 test questions on three documents, about 81\% of answers were judged correct and answer relevance averaged 0.73 (Chapter 4). The cause can be a text-extraction error, a clause missed during retrieval, or the model drifting from the question. When the retrieved passages don't contain the answer, the model is told to say so in a fixed sentence and not to guess. The interface currently shows only the answer text, not the passages behind it, so the reader can't see which parts of the document were used. For anything that affects a decision, such as ending a tenancy or signing, the answer should be checked against the original clause.
+Table~\ref{tab:c1ask} ends with the row that matters most for a reader: the passages behind an answer exist in the response but cannot be seen on screen, so a user has to go back to the document to check what an answer rests on. In our evaluation \qaAcc{} of the answers were judged correct and the answer relevance was \ansRel{} (Chapter~\ref{ch:results}). 
 
 \subsection{Role of Ask LexiClear}
 
-The structured analysis covers what we decided in advance to look for: a document type, risks, the rights and obligations of each party, and six clause categories. A question such as "Can I sublet the flat?" fits none of these, and a keyword list will not find it. The Ask box is where such questions go. It is also the one place where the legal corpus is consulted per question, so the answer can refer to an Act such as the Karnataka Rent Act when the document is silent.
+The structured analysis covers what we decided in advance to look for: a document type, risks, the rights and obligations of each party, and six clause categories. A question such as "Can I sublet the flat?" fits none of these, and a keyword list will not find it. The Ask box is where such questions go. 
 
 \section{Jurisdiction Grounding}
 
-LexiClear handles jurisdiction in two separate ways, and neither involves the user choosing a jurisdiction. First, the analysis step asks the language model to report the governing law, the dispute forum and the statutes the document relies on, for example "Laws of India, courts of Bangalore". If the document doesn't state these, the model is told to say that the jurisdiction is implied. The result appears in its own Jurisdiction and Governing Law card. Second, the legal corpus gives the Ask box a statutory background. It holds 15 Indian legal texts, and each is tagged with a jurisdiction in legal\_corpus/metadata.json: India for most, and Karnataka for the Karnataka Rent Act. Which texts are searched depends on the document type, not on the jurisdiction found in the document. A rental agreement is checked against property law and contract law, and so on (Section 1.4.4). This means the corpus is mainly central Indian law with one state Act, and a rental agreement governed by another state's rent law would still be compared with the Karnataka Act.
+\begin{table}[H]
+\centering\small
+\caption{Jurisdiction information: extracted, shown and used}\label{tab:c1juris}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{3.8cm}|>{\raggedright\arraybackslash}p{3.4cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Item} & \textbf{Where it comes from} & \textbf{What is done with it}\\
+\hline
+Governing law, forum, statutes & The model, in the analysis call & Shown in the Jurisdiction and Governing Law card; not passed to the Ask box % CHECK: rag/jurisdiction.py defines extract_jurisdiction but nothing imports it
+\\
+\hline
+Jurisdiction tag of a corpus file & \path{legal_corpus/metadata.json} & Stored with the file; retrieval filters by domain only, so the tag is not used\\
+\hline
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:c1juris} shows that the jurisdiction the model finds never reaches retrieval. The corpus is mostly central Indian law with one Karnataka file, the 2025 rent amendment, so a rental agreement under another state's rent law would still be compared with the Karnataka amendment. The user does not choose a jurisdiction. The analysis call asks the model for the governing law, the dispute forum and the statutes the document cites, for example ``Laws of India, courts of Bangalore'', and the model says that the jurisdiction is implied when the document is silent. The result is shown in the Jurisdiction and Governing Law card. Table separates what is extracted from what is actually used in retrieval.
 
 \subsection{Role of Jurisdiction Context}
 
@@ -519,26 +648,37 @@ document.
 \subsection{Limitations of Jurisdiction Grounding}
 
 Jurisdiction grounding does not guarantee that a generated response is a
-complete or authoritative legal interpretation. Jurisdiction grounding in LexiClear is only as reliable as its two inputs, and each has a weakness. The jurisdiction card comes from the language model's reading of the document. If the document names no governing law or forum, the model reports an implied jurisdiction, which is an inference and is labelled as one. The statutory background comes from a corpus of 15 PDFs that is uneven in coverage. Eight are long texts of 25 to 53 pages, one is the five-page Karnataka Rent (Amendment) Act, 2025, and six are single-page excerpts of selected sections, including those for the Real Estate (Regulation and Development) Act, 2016 and the Industrial Disputes Act. The corpus holds 15 PDFs. Nine are published texts of 25 to 53 pages (or, for the Karnataka entry, the five-page 2025 amendment). Six are short single-page extracts of selected sections, prepared by the team for this project, covering the Real Estate (Regulation and Development) Act, the Industrial Disputes Act, the Minimum Wages Act, the Sale of Goods Act, the Code of Civil Procedure and the Specific Relief Act.
+complete or authoritative legal interpretation. Jurisdiction grounding in LexiClear is only as reliable as its two inputs, and each has a weakness. The jurisdiction card comes from the language model's reading of the document. If the document names no governing law or forum, the model reports an implied jurisdiction, which is an inference and is labelled as one. The statutory background comes from a corpus of 15 PDFs that is uneven in coverage. Eight are long texts of 25 to 53 pages, one is the five-page Karnataka Rent (Amendment) Act, 2025, and six are single-page excerpts of selected sections, including those for the Real Estate (Regulation and Development) Act, 2016 and the Industrial Disputes Act. Section~\ref{sec:corpus} lists the 15 corpus files. Nine are published texts, and the Karnataka entry among them is the five-page 2025 amendment and not the full Rent Act. Six are one-page extracts that were typed into a script by the team and are not verbatim Acts. % CHECK: confirm who wrote them, and whether the typed text is statute wording or explanation
 
 \section{Multilingual Accessibility}
 
-LexiClear accepts questions and gives answers in English, Hindi and Kannada, and the user picks the language from a dropdown in the workspace. The document itself is always processed in English: the index, the legal corpus and the model's reasoning all run on English text. For a Hindi or Kannada question, the language model first translates it into English, only so that it can be matched against the index. The reasoned English answer is then translated back into the chosen language, with clause numbers, dates, amounts and Act names kept unchanged. Answers can also be played aloud (Section 1.9). We kept analysis and retrieval in English for two reasons: the legal corpus is in English, and translating only the question and the answer means one index serves all three languages. The cost is that two extra model calls are needed for every non-English question, and a translation error can change the meaning of a legal answer without any warning to the user.At present only answers to questions and the audio playback are available in Hindi and Kannada. The structured analysis (summary, risks, obligations, rights and jurisdiction) is shown in English, and translating it is left as future work.
+LexiClear accepts questions and gives answers in English, Hindi and Kannada, chosen from a dropdown. Indexing, retrieval and the model's reasoning stay in English. A Hindi or Kannada question is translated into English for retrieval, and the English answer is translated back, with clause numbers, dates, amounts and Act names kept as written. We chose this for two reasons: the legal corpus is in English, and translating only the question and the answer lets one index serve all three languages. Table~\ref{tab:c1lang} shows what each language gets.
 
-\subsection{Multilingual Output}
+\begin{table}[H]
+\centering\small
+\caption{What each language gets}\label{tab:c1lang}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{4.2cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Feature} & \textbf{English} & \textbf{Hindi} & \textbf{Kannada}\\
+\hline
+Question accepted & yes & yes & yes\\
+\hline
+Answer text & yes & yes & yes\\
+\hline
+Analysis cards on screen & yes & English only & English only\\
+\hline
+Extra model calls per question & 0 & 2 & 2\\
+\hline
+Speech engine & Kokoro-82M, voice \texttt{af\_heart} & Kokoro-82M, voice \texttt{hf\_alpha} & \path{facebook/mms-tts-kan}\\
+\hline
+\end{tabularx}
+\end{table}
 
-The translation step is one model call with a fixed set of rules. The answer is translated "faithfully", with nothing added or removed, and the Markdown formatting, headings, lists, clause and section numbers, dates, currency and legal citations are preserved. Official Act names, for example the Indian Contract Act, 1872 and the Digital Personal Data Protection Act, 2023, are left in English. The translation is applied to the finished English answer, so the legal reasoning is always done before the language changes. If the model returns an empty completion, the code falls back to the English answer instead of showing nothing. The consequence is that a user who selected Kannada can silently receive English, because the response still reports the requested language and the interface has no way to tell the difference.  
+The row to notice in Table~\ref{tab:c1lang} is the analysis cards. A Hindi or Kannada reader can ask questions and get answers in their language, but the structured analysis reaches them only as audio, translated at speech time. A translation error can change the meaning of a legal answer without any warning to the user.
 
-\subsection{Role of Translation in LexiClear}
+The translation step is one model call with a fixed set of rules. The answer is translated "faithfully", with nothing added or removed, and the Markdown formatting, headings, lists, clause and section numbers, dates, currency and legal citations are preserved. Official Act names, for example the Indian Contract Act, 1872 and the Digital Personal Data Protection Act, 2023, are left in English. The translation is applied to the finished English answer, so the legal reasoning is always done before the language changes. If the model returns an empty completion, the code falls back to the English answer instead of showing nothing. The consequence is that a user who selected Kannada can silently receive English, because the response still reports the requested language and the interface has no way to tell the difference. 
 
-Translation sits outside the English pipeline, in rag/language.py, and never touches the index or retrieval. English questions skip it completely, with no extra model call. A Hindi or Kannada question costs two calls, one to translate the question for retrieval and one to translate the answer back. These calls add to the latency of each answer, and they use the same rate-limited Groq quota as the answer itself. This is particularly useful when complex explanations
-need to be accessed by users with different language preferences. However,
-translation may not preserve every linguistic or legal nuance present in the
-original content. Differences in terminology, sentence structure, and
-context can affect how information is expressed in another language.
-Therefore, multilingual output should be considered an accessibility
-mechanism for improving information access rather than a guarantee of
-perfect equivalence with the original legal wording.
+If the translation call returns nothing, the code falls back to the English answer. A user who picked Kannada can then receive English without being told, because the response still reports the requested language. English questions skip translation completely. The translation calls use the same Groq quota as the answers and add to the delay, so a non-English answer takes longer than an English one. We did not measure translation quality, and translating the analysis cards is left as future work.
 
 \section{Text-to-Speech Accessibility}
 
@@ -669,11 +809,61 @@ functionality.
 
 \subsection{Accessibility and Comprehension Objectives}
 
-The accessibility objectives were meant to be things the system either does or doesn't do. A reader with no legal training should be able to ask a question in English, Hindi or Kannada and get the answer in the same language, and should be able to hear the answer and the analysis cards read aloud. The system meets these for answers and for audio. It does not meet them for the on-screen analysis, which is English only (Section 1.8). The comprehension objective is supported by the plain-language summary and the complexity score, which grades a document Easy, Moderate or Difficult. We did not run a user study, so we can't say how much these features improve a reader's understanding. LexiClear is meant to help someone read a document, not to advise on it, and it doesn't replace a lawyer, a court or the text of the Act.
+
+
+\begin{table}[H]
+\centering\small
+\caption{Accessibility and comprehension aims and how far they were met}\label{tab:c1aims}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{5.2cm}|>{\raggedright\arraybackslash}p{2.6cm}|>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Aim} & \textbf{Met?} & \textbf{Basis}\\
+\hline
+Ask in English, Hindi or Kannada and get the answer in the same language & Yes & Question and answer are translated at the edges of the pipeline\\
+\hline
+Hear answers and analysis read aloud & Yes & Kokoro for English and Hindi, MMS for Kannada\\
+\hline
+Read the analysis in one's own language & No & The analysis cards are English only\\
+\hline
+See where an answer came from & No & The API returns the sources, the interface does not show them\\
+\hline
+Understand the document better & Not tested & We ran no user study\\
+\hline
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:c1aims} indicates the plain-language summary and the complexity score (Easy, Moderate or Difficult) are meant to help comprehension, but  records that we did not test how much they help. LexiClear helps someone read a document. It does not advise on it.The accessibility objectives were meant to be things the system either does or doesn't do. We aimed for a reader with no legal training to ask a question in English, Hindi or Kannada, get the answer in the same language, and hear answers and analysis read aloud. Tablesays how far each aim was met and on what basis.
 
 \section{Role and Limitations of the System}
 
-LexiClear helps a reader find and understand parts of a document. It does not give legal advice, and several limits affect how far its output can be trusted. Clause detection is keyword matching, so a clause worded unusually can be missed. The Ask box retrieves five passages per question, so an answer that depends on a clause the best-matching text only refers to may be incomplete, and each question is answered without memory of the previous one. In testing on three documents, about 81\% of answers were judged correct and answer relevance averaged 0.73 (Chapter 4). Only answers and audio are available in Hindi and Kannada, and the analysis cards stay in English. The interface shows an answer without the passages behind it. Scanned documents depend on Tesseract, and we have not measured how accuracy falls on poor scans.
+LexiClear helps a reader find and understand parts of a document. It gives no legal advice, and several limits affect how far its output can be trusted. This collects them in one place, with the part of the code each one comes from.
+
+\begin{table}[H]
+\centering\small
+\caption{Limits of LexiClear and where each one comes from}\label{tab:c1limits}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{4.3cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{3.2cm}|}
+\hline
+\textbf{Limit} & \textbf{Effect on the reader} & \textbf{Comes from}\\
+\hline
+The analysis reads the first 12,000 characters & Risks, obligations and rights on later pages of a long document are not found & \path{consolidated\_analysis.py}\\
+\hline
+Clause detection is keyword matching & An unusually worded clause is missed, and the output has no page or section & \path{clause\_classifier.py}\\
+\hline
+Five chunks per question, no relevance threshold & A clause the best match only refers to may never be retrieved, and a weak match is still passed to the model & retrieval settings\\
+\hline
+No memory between questions & A follow-up such as ``and what about the deposit?'' has no context & the \path{/ask} request\\
+\hline
+Analysis cards in English only & Hindi and Kannada readers get the analysis only as audio & \path{AnalyzeRequest} has no language\\
+\hline
+Silent fall-back to English & A Kannada user can receive English without a warning & \path{rag/language.py}\\
+\hline
+Sources not shown & The reader cannot see which passages an answer rests on & the frontend\\
+\hline
+Six corpus files are one-page extracts & The legal background for six Acts is a short summary and not the statute & \path{generate\_legal\_pdfs.py}\\
+\hline
+\end{tabularx}
+\end{table}
+
+The rows in Table~\ref{tab:c1limits} that can change the content of an answer are the first, the third and the sixth. The others limit what the reader can check or see. In testing, \qaAcc{} of the answers were judged correct and the answer relevance was \ansRel{} (Chapter~\ref{ch:results}). Scanned documents depend on Tesseract, and we have not measured how accuracy falls on poor scans.
 
 \subsection{Dependence on Document Quality}
 
@@ -835,10 +1025,7 @@ AI-based systems can assist by transforming retrieved content into explanations
 that use more accessible language while retaining the important information
 contained in the original source. This creates a distinction between systems
 that merely locate legal text and systems that attempt to support users in
-understanding that text. The latter approach is particularly relevant to
-LexiClear because the system is designed around document comprehension and
-information accessibility rather than document retrieval alone
-\cite{charrow1979,basha2024}.
+understanding that text. \cite{charrow1979,basha2024}.
 
 \subsection{Conversational Legal Assistance}
 
@@ -1341,7 +1528,7 @@ Similarly, multilingual processing and translation introduce additional
 dependencies that may affect the presentation of information. These
 limitations indicate that automated document-understanding systems should be
 considered assistance tools rather than replacements for authoritative
-documents, legal professionals, or official sources
+documents, legal professionals, or official sources. Benchmarks such as LexGLUE and RAG evaluation frameworks such as RAGAS likewise report results task by task and dimension by dimension, and not as a single measure of overall competence. Automated scores of this kind show how closely an output matches a reference answer or its retrieved context; they are not a substitute for review by a qualified legal professional. For the same reason, the figures reported for LexiClear describe how it behaved on the tested documents and should not be read as a guarantee for other documents
 \cite{lewis2020rag,es2024ragas}.
 
 The same limitations are relevant to the interpretation of LexiClear's
@@ -1379,7 +1566,7 @@ review provides the basis for the subsequent chapters, where the system
 architecture, methodology, implementation, and evaluation of these
 components are described in greater detail.
 
-\chapter{Proposed Methodology}
+\chapter{Proposed Methodology}\label{ch:method}
 
 This chapter presents the technologies and technical components used in the development of LexiClear: Making Legal Language Accessible Through AI. The proposed system combines Artificial Intelligence (AI), Natural Language Processing (NLP), Optical Character Recognition (OCR), semantic embeddings, vector-based retrieval, Retrieval-Augmented Generation (RAG), multilingual processing, and text-to-speech technologies to support the understanding of legal and administrative documents. Each technology contributes to a specific stage of the system, beginning with the extraction and preparation of document content and continuing through semantic retrieval, contextual response generation, structured information presentation, translation, and speech-based accessibility. The chapter explains the role of these technologies within LexiClear and describes how their integration supports the overall objective of providing accessible, document-grounded information to users.
 
@@ -1517,9 +1704,7 @@ processed document. The user's input is represented semantically and
 compared with the stored document embeddings. Relevant chunks are identified
 and retrieved to provide the contextual information required for further
 processing. The selected jurisdictional context can then be incorporated
-into the analysis. This creates a controlled transition from the user's
-question to the document information that will be used during response
-generation. 
+into the analysis. 
 
 The RAG component receives the retrieved information and generates a
 response based on the available context. The purpose of this stage is to
@@ -1561,7 +1746,7 @@ detail.
 
 The complete processing strategy is designed to maintain a continuous connection between the uploaded document, the retrieved information, and the final user-facing output. Each stage depends on the result of the preceding stage, allowing the system to progressively transform the original PDF into accessible document information. This sequential design also separates document processing from user interaction, making the individual stages easier to manage and understand. The same processed document representation can support both predefined analysis and user-submitted questions through Ask LexiClear. The final output can then be adapted according to the user's preferred method of access, including structured text, multilingual presentation, or speech output. Thus, the overall strategy provides a unified workflow from document ingestion to information retrieval, response generation, and accessible presentation.
 
-\section{Document Ingestion and Processing}
+\section{Document Ingestion and Processing}\label{sec:ingestion}
 
 The document ingestion and processing stage forms the first operational stage
 of the proposed LexiClear methodology. Ingestion turns an upload into text and then into a searchable index. The system accepts PDF, DOCX and image files (PNG, JPEG, WebP, TIFF, BMP) up to 20 MB. A PDF is read page by page with PyPDF, and any page that returns fewer than 20 characters is rendered at twice its size with PyMuPDF and passed to Tesseract, so a PDF that mixes digital and scanned pages is handled page by page. A DOCX file is read with python-docx, paragraphs first and then tables, with table cells joined by " | ". An image goes straight to Tesseract. A DOCX file or image is recorded as a single page, so page references are only meaningful for PDFs. The text is then split into chunks of 800 characters with an overlap of 150, and each chunk is checked for a numbered heading such as "12. Termination" and tagged with it when one is found. The chunks are embedded with all-MiniLM-L6-v2, which is loaded once and reused, and stored in a ChromaDB folder named by the session ID. A hash of the extracted text is saved beside the index, so the index is rebuilt only when the content changes. Every later stage relies on this one: a clause that OCR misreads is a clause that retrieval can't find. If important information is not extracted, or
@@ -1572,7 +1757,7 @@ simple file-upload operation. It includes validation, identification of the
 appropriate extraction method, preparation of the extracted content, and
 conversion of the document into smaller searchable units. The resulting
 representation provides the foundation for semantic retrieval and
-document-grounded response generation.The test is a character count, not a quality check. A scanned page that carries 20 or more characters of digital text, such as a page header or a watermark, would be treated as readable and not sent to OCR, and its body text would be missing from the index. Tesseract is called with its default settings, which means English only, and with no image preparation such as straightening or contrast adjustment. There is no separate cleaning step. Extracted text, including OCR output, goes straight to the chunker, so irregular spacing, broken lines and hyphenated words from a scan stay in the text that is embedded.
+document-grounded response generation.The test is a character count, not a quality check. A scanned page that carries 20 or more characters of digital text, such as a page header or a watermark, would be treated as readable and not sent to OCR, and its body text would be missing from the index. Tesseract is called with its default settings, which means English only, and with no image preparation such as straightening or contrast adjustment. 
 
 \subsection{Document Validation}
 
@@ -1659,7 +1844,7 @@ process. This supports the interactive nature of LexiClear, where users may
 ask multiple questions about the same uploaded document through Ask
 LexiClear.
 
-\section{Retrieval, Analysis and Generation}
+\section{Retrieval, Analysis and Generation}\label{sec:analysis}
 
 The second stage handles both predefined document analysis and questions
 submitted through Ask LexiClear. A question reaches retrieval in English. A Hindi or Kannada question is first translated into English by the language model, only for matching purposes. The question is embedded with the same all-MiniLM-L6-v2 model used for the chunks and searched against the session's index using maximal marginal relevance. Twenty candidate chunks are fetched, and five are kept, chosen to balance similarity to the question against similarity to each other, so that five near-identical chunks of the same clause are not returned. A second search runs against the legal corpus. The document type found during analysis is mapped to one or more legal domains (a rental agreement, for example, to property law and contract law), and each domain is searched separately for its three closest passages, with duplicates removed. If the document type is not yet known, the search falls back to the general domain. No relevance threshold is applied, so five chunks are returned even when none of them answers the question. The prompt then gives the model two labelled blocks, the uploaded document and the legal reference corpus. It instructs the model to treat the document as the primary source, to answer in English, to flag any conflict between the two instead of correcting the document, to never invent clauses, dates, amounts or statute names, and to use a fixed sentence when the document doesn't contain the answer. Ordinary answers are capped at about 120 words. The legal sources are appended to the answer by the code, after the model has finished, and not written by the model.
@@ -1669,26 +1854,19 @@ submitted through Ask LexiClear. A question reaches retrieval in English. A Hind
 The user's input is converted into an embedding representation and compared
 with the stored document embeddings. Retrieval answers one question: which parts of the document does this question need? A Hindi or Kannada question is first translated into English, because the index is built from English text. It is then embedded with all-MiniLM-L6-v2, the same model used to index the document, and searched against that document's own Chroma index. The search uses maximal marginal relevance. It fetches the 20 nearest chunks and keeps five that are relevant without being near-copies of each other. Each chunk keeps its source, page and section tag. No relevance threshold is applied, so five chunks come back even when none of them answers the question, and the model has to recognise that from the text it is given. Retrieval writes nothing itself. It hands the five chunks, along with any passages from the legal corpus (Section 3.3.2), to the model that writes the answer. It is used for questions only. The initial analysis sends the full document text to the model in a single request and doesn't go through retrieval.
 
-\subsection{Jurisdiction Grounding}
+\subsection{Jurisdiction Grounding}\label{sec:juris}
 
-The retrieved context is passed to the jurisdiction grounding component,
-where the selected jurisdictional context is incorporated into the analysis.
-The jurisdictional information provides an additional contextual layer for
-legal or administrative information that may vary according to the selected
-jurisdiction. This stage is intended to help frame the generated
-information within the jurisdiction selected or configured for the system
-rather than treating all legal information as universally applicable.
+Jurisdiction in LexiClear is read from the document and is not chosen by the user. The analysis call asks the language model for the governing law, the dispute forum and the statutes the document relies on, and the result is shown in a Jurisdiction and Governing Law card. If the document names none, the model says that the jurisdiction is implied. This information is not passed on when a question is asked.
 
-The jurisdictional context is used to guide the response rather than being
-treated as a replacement for the information contained in the uploaded
-document. The uploaded document remains the primary source of
-document-specific information, while jurisdictional information provides
-additional context for interpreting or presenting that information. 
+What does reach the answer is the legal corpus, selected by document type as in Table~\ref{tab:routing}. Each file in the corpus carries a jurisdiction tag (India or Karnataka) in its metadata, but retrieval filters by legal domain only, so the tag is not used when passages are chosen. A rental agreement from another state would still be matched against the same property-law files, including the Karnataka amendment.
+
+Jurisdiction therefore plays two small roles. It is reported to the reader on a card, and it helps the reader judge how far the statutory background applies. It does not change which passages are retrieved or how an answer is worded. The jurisdiction output is context for reading the document, not legal authority. In the current version, the jurisdiction shown to the user is the one the document itself states. 
+
 
 % ---------------------------------------------------------------
 % BLOCK C. Put in Section 3.3, in a new subsection before the retrieval text.
 % ---------------------------------------------------------------
-\subsection{Legal Reference Corpus}
+\subsection{Legal Reference Corpus}\label{sec:corpus}
 
 \begin{table}[H]
 \centering\small
@@ -1777,6 +1955,8 @@ converts that information into a natural-language explanation.
 \end{table}
 The Table~\ref{tab:prompt} answer prompt places the uploaded document and the legal corpus in two labelled blocks and gives the model the rules. These are instructions to the model, not checks in the code, so the model can still break them. Rule 4 produces the fixed sentence a user sees when the document has no answer, and rule 6 means a conflict between the document and the law is reported and not silently corrected.
 
+An example shows how the rules are meant to work together. A tenant asks whether the landlord may raise the rent, and the agreement has no rent-revision clause. Retrieval still returns five chunks, most likely about the rent amount and the deposit. Rule 4 is meant to make the model reply with the fixed sentence and not guess from those chunks. If a passage from the Karnataka Rent (Amendment) Act, 2025 comes back as well, rule 2 tells the model to treat it as background and not as a term of this agreement. This example was written to explain the rules and is not a logged run.
+
 \begin{table}[H]
 \centering\small
 \caption{Fields returned by the analysis call}
@@ -1803,12 +1983,6 @@ Table~\ref{tab:analysisfields} shows what the single analysis call returns. The 
 
 \section{Post Processing and User Interaction}
 
-Post-processing covers what happens after the language model has produced its output: the result cards, the translation of answers, and speech. It is the part of the system the user sees directly.The first stage converts an uploaded PDF into a searchable knowledge representation by performing document validation, text
-extraction or OCR, preprocessing, chunking, embed-ding generation, and storage in a vector database.
-The second stage processes user inputs, performs semantic retrieval of relevant document chunks, applies jurisdictional context,
-and generates document-grounded responses using the RAG framework.
-
-\subsection{Result Cards}
 
 \begin{table}[H]
 \centering\small
@@ -1850,11 +2024,7 @@ Deadline & within, days, deadline, notice period \\\hline
 Compliance & comply, compliance, regulation, law \\\hline
 \end{tabularx}
 \end{table}
-Table~\ref{tab:keywords} indicates clauses that are found with the keyword. The lists are short, so detection is fast and predictable, but it can only find sentences that use these words. Sentences shorter than 20 characters are skipped, and a sentence can fall under more than one category.
-
-This covers the whole text, but it is plain keyword matching. A clause worded with other words is missed, and a keyword inside a longer word still matches (``days'' in ``holidays''). The sentence splitter cuts at every full stop, so ``Rs. 5,000'' and ``clause 4.2'' are split in two.
-
-The complexity score adds three capped parts: average sentence length (up to 40), the number of legal terms from a list of 14 (up to 30) and document length (up to 30). A score up to 30 is labelled Easy, up to 60 Moderate and above that Difficult. It is a rough heuristic.
+Table~\ref{tab:keywords} indicates clauses that are found with the keyword. The lists are short, so detection is fast and predictable, but it can only find sentences that use these words. Sentences shorter than 20 characters are skipped, and a sentence can fall under more than one category. This covers the whole text, but it is plain keyword matching. A clause worded with other words is missed, and a keyword inside a longer word still matches (``days'' in ``holidays''). The sentence splitter cuts at every full stop, so ``Rs. 5,000'' and ``clause 4.2'' are split in two. The complexity score adds three capped parts: average sentence length (up to 40), the number of legal terms from a list of 14 (up to 30) and document length (up to 30). A score up to 30 is labelled Easy, up to 60 Moderate and above that Difficult. It is a rough heuristic.
 
 \subsection{Ask LexiClear}
 
@@ -1865,8 +2035,6 @@ Questions are answered by the retrieval and generation steps described earlier i
 A Hindi or Kannada question is translated into English for retrieval, and the English answer is translated back with a second model call. The instructions ask for a faithful translation that keeps the formatting, numbers, dates, currency and clause references, and leaves official Act names in English. English questions skip both calls. There are two limits. Nothing checks the translation. If the model returns an empty reply, the English answer is sent instead and the user is not told. The analysis cards are not translated.
 
 \subsection{Text-to-Speech}
-
-Every card and every answer has a Listen button. It sends the text and the selected language to the \texttt{/speak} endpoint, which translates the text first for Hindi and Kannada (this is also how the English cards reach those languages, as audio only). The server returns a WAV file and deletes it after sending. 
 
 \begin{table}[H]
 \centering\small
@@ -1880,29 +2048,8 @@ Hindi & Kokoro-82M & \texttt{hf\_alpha} \\\hline
 Kannada & Meta MMS & \texttt{facebook/mms-tts-kan} \\\hline
 \end{tabularx}
 \end{table}
-Table~\ref{tab:tts} shows the engines that are loaded on first use and then kept in memory. Kokoro has no Kannada voice in this setup, so Kannada uses a separate model. The Kannada model uses an Apple GPU if one is present and the CPU otherwise.
-
-We confirmed that audio is produced in all three languages. We did not measure pronunciation, and we did not check how the Kannada voice reads English Act names. An answer that is already translated is sent through translation again before it is spoken, and we have not checked what that does to the audio.
-
-\subsection{Endpoints}
-
-\begin{table}[H]
-\centering\small
-\caption{API endpoints called by the interface}
-\label{tab:api}
-\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{3.8cm}|c|>{\raggedright\arraybackslash}X|}
-\hline
-\textbf{Endpoint} & \textbf{Method} & \textbf{Purpose and notable responses} \\\hline
-\texttt{/upload} & POST & Validates and saves the file; 400 for a bad name or type, 413 above 20~MB \\\hline
-\texttt{/analyze} & POST & Runs the analysis call; the index is built in the background afterwards \\\hline
-\texttt{/index-status/\{id\}} & GET & Reports whether the index is indexing, ready or failed \\\hline
-\texttt{/ask} & POST & Answers a question; 409 while the index is not ready \\\hline
-\texttt{/speak} & POST & Returns a WAV file for the given text and language \\\hline
-\texttt{/session/\{id\}} & DELETE & Removes the upload and its index \\\hline
-\end{tabularx}
-\end{table}
-% CHECK: confirm the methods and the /speak error codes against api.py.
-Table~\ref{tab:api} summarises the endpoints that the interface calls. They are used in a fixed order: upload, then analyze, and after that ask and speak as often as the user likes. The 409 response from the ask endpoint is how the server tells the interface that the index is still being built.
+Table~\ref{tab:tts} shows the engines that are loaded on first use and then kept in memory. Kokoro has no Kannada voice in this setup, so Kannada uses a separate model. The Kannada model uses an Apple GPU if one is present and the CPU otherwise. We confirmed that audio is produced in all three languages. 
+Every card and every answer has a Listen button. It sends the text and the selected language to the \texttt{/speak} endpoint, which translates the text first for Hindi and Kannada (this is also how the English cards reach those languages, as audio only). The server returns a WAV file and deletes it after sending. 
 
 \section{End-to-End System Workflow}
 
@@ -1956,7 +2103,7 @@ the system does not treat document processing, question answering,
 translation, and speech interaction as isolated features, but as components
 of a common document-understanding workflow.
 
-\chapter{Results}
+\chapter{Results}\label{ch:results}
 
 Developing LexiClear produced an end-to-end prototype capable of ingesting legal and administrative PDFs and presenting their contents in an accessible format. The pipeline unifies text extraction, Optical Character Recognition (OCR), semantic retrieval, Retrieval-Augmented Generation (RAG), jurisdiction grounding, structured analysis, multilingual translation, and text-to-speech playback. Integration testing across the frontend and backend verified that these modules communicate smoothly as a single workflow. Because a large-scale, expert-annotated legal benchmark was not established during this phase, the findings in this chapter document the evaluation datasets, test environment, functional observations, and quantitative RAG and question-answering metrics measured on our test suite.
 
@@ -2047,7 +2194,9 @@ The aggregate RAG evaluation results are presented in Figure~\ref{fig:aggregate_
 
 Figure~\ref{fig:aggregate_rag_metrics} summarizes the mean Context Precision (0.986), Context Relevance (0.451), Context Recall (0.500), Faithfulness (0.500), and Answer Relevance (0.759) recorded across the 80 evaluated questions. Viewing these five scores side by side illustrates the contrast between strong top-rank retrieval precision and the clear room for improvement in multi-clause recall and strict context adherence.
 
-Relying solely on dataset averages can hide substantial query-to-query variation across an 80-question suite. Two prompts can yield the exact same mean score while exhibiting very different retrieval and grounding behavior depending on clause length, cross-references, and terminology. To inspect how consistently the system performed across individual questions, per-question diagnostic plots were generated for the core RAG Triad metrics.\newpage
+Relying solely on dataset averages can hide substantial query-to-query variation across an 80-question suite. Two prompts can yield the exact same mean score while exhibiting very different retrieval and grounding behavior depending on clause length, cross-references, and terminology. To inspect how consistently the system performed across individual questions, per-question diagnostic plots were generated for the core RAG Triad metrics. Of the five scores, the gap between Context Precision (0.986) and Context Relevance (0.451) is the most informative. Precision asks whether the retrieved chunks were useful for the question, and almost all of them were. Relevance asks how closely the retrieved text sticks to the question, and it is much lower, which fits fixed-size chunks that carry neighbouring clauses along with the one that was asked about. 
+
+\newpage
 
 \begin{figure}[htbp]
     \centering
@@ -2275,7 +2424,7 @@ TC12 and TC13 check that rights and obligations are listed. TC14 checks that the
 The tests only look at what the document says. They do not decide whether a right or obligation can be enforced. TC15 is the only failure, which gives a provisional pass rate of 75.00\% for the module (Table 5.11).
 
 \subsection{Risk Analysis Module}
-Table 5.5 has TC16 to TC19, again with three provisional passes and one failure. When someone looks over a legal agreement or policy, spotting hidden traps, strict limits, or stiff penalties is often just as important as knowing the main terms. TC16 and TC17 check that risks, conditions, restrictions, and penalty clauses get pulled into view, while TC18 tests a clean document with no explicit risks to make sure the system does not invent warnings where none exist. TC19 is the one failure because comparing identified risks against a qualified legal reviewer has not been done yet, leaving risk checks unverified against a legal benchmark and still tied to the original wording as noted in Section 6.1. Even when the three passing checks work as expected, surfacing potential risks is only a helpful pointer for a reader rather than a legal judgment on how serious or enforceable a clause truly is.
+Table 5.5 has TC16 to TC19, again with three provisional passes and one failure. When someone looks over a legal agreement or policy, spotting hidden traps, strict limits, or stiff penalties is often just as important as knowing the main terms. TC16 and TC17 check that risks, conditions, restrictions, and penalty clauses get pulled into view, while TC18 tests a clean document with no explicit risks to make sure the system does not invent warnings where none exist. TC19 is the one failure because comparing identified risks against a qualified legal reviewer has not been done yet, leaving risk checks unverified against a legal benchmark and still tied to the original wording as noted in Section 6.1. Even when the three passing checks work as expected, surfacing potential risks is only a helpful pointer for a reader rather than a legal judgment on how serious or enforceable a clause truly is. The risk levels shown to the user (High, Medium or Low) are the language model's own judgement, so they should be read as a rough guide to where to look first.
 
 \begin{table}[H]
 \centering\small
@@ -2336,7 +2485,8 @@ TC24 and TC25 are functional checks of asking a question and a follow-up on the 
 Better chunking and context selection should help recall, and keeping answers closer to the retrieved passages should help faithfulness.
 
 \subsection{Multilingual Support Module}
-Table 5.8 lists TC30 to TC33, three provisionally passed and one failed.
+
+Many legal and administrative documents in India are written in formal English, while the people who receive them may be more comfortable reading Hindi or Kannada. LexiClear therefore lets the user choose the language for questions and answers. The document itself is always processed in English, so the index, the legal corpus and the model's reasoning stay the same whichever language is selected. A Hindi or Kannada question is translated into English before it is matched against the document, and the English answer is translated back before it is shown. Because the translation is a separate step around an unchanged English pipeline, one index serves all three languages, and the language choice does not change which passages are retrieved.
 
 \begin{table}[H]
 \centering\small
@@ -2350,6 +2500,8 @@ TC32 & Select Kannada as the output language & A Kannada response with the same 
 TC33 & Translate legal terminology into Hindi and Kannada & Legal terms are translated accurately and consistently & Draft entry: terminology accuracy not established; no expert assessment or translation scores (Sections 4.3.6, 6.1) & Fail\\\hline
 \end{tabularx}
 \end{table}
+
+Table 5.8 lists TC30 to TC33, three provisionally passed and one failed. This module covers the language choice a user makes in the workspace. LexiClear accepts questions and gives answers in English, Hindi and Kannada. Retrieval and analysis always run in English, so for Hindi or Kannada the question is first translated into English, and the English answer is translated back before it is shown. TC30 to TC32 check that each of the three languages produces a response, and TC33 checks how legal terms are translated. One limit applies to all four cases: only the answers and the audio playback follow the selected language, and the result cards stay in English.
 
 TC30 to TC32 check that the answer can be shown in English, Hindi and Kannada with the same information. Changing the language should only change the wording. TC33 checks how legal terms are translated. It is marked as failed because we had no expert linguistic review and no translation metric (Section 6.1). The tests show that language selection works, and they do not show how good the translations are.
 
@@ -2487,50 +2639,71 @@ There are many further valuable developments that could be made. Firstly, improv
 \bibliographystyle{unsrt} 
 \bibliography{ref}  
 
+
+%------------------------------PROFILE PAGE---------------------------------------------
+
+
 \clearpage
 \thispagestyle{plain}
-\vspace*{-25.8pt}
-{\centering\bfseries\fontsize{17.28}{21}\selectfont PROFILE OF TEAM MEMBERS AND THE GUIDE\par}
-\vspace{7.6pt}
-{\centering\large\bfseries Team Members\par}
-\vspace{10.3pt}
+\vspace*{-20pt}
+{\centering\bfseries\fontsize{14.4}{18}\selectfont PROFILE OF TEAM MEMBERS AND THE GUIDE\par}
+\vspace{30pt}
 
-% {photo}{name}{USN}{email}{WhatsApp}{photo width}
-\newcommand{\profilemember}[6]{%
-  \noindent
-  \begin{minipage}[c]{3.83cm}\centering
-    \includegraphics[width=#6]{#1}%      % width only, so the aspect ratio is kept
-  \end{minipage}\hspace{0.77cm}%
-  \begin{minipage}[c]{\dimexpr\textwidth-3.83cm-0.77cm\relax}
-    {\large\bfseries #2}\par
-    \textbf{USN:} #3\par
-    \textbf{Email:} #4\par
-    \textbf{WhatsApp:} #5\par
-  \end{minipage}\par\vspace{9.8pt}}
+% ---- tuning knobs ----
+\newcommand{\leftcol}{2.65cm}     % photo column width (photo is centered in it)
+\newcommand{\colgap}{0.5cm}       % gap between photo column and text
+\newcommand{\guidephoto}{2.45cm}  % guide photo width
+\newcommand{\memberphoto}{2.0cm}  % member photo width
+\newcommand{\membergap}{4pt}      % extra gap between member rows
+\newcommand{\lsp}{1.241}            % line spacing (use 1.35 if your document is 10pt)
 
-\profilemember{adithya} {ADITHYA JAYAN}{4JK23CI005}{adi04jayan\at gmail.com}{79750 32121}{76.6bp}
-\profilemember{adithyan}{ADITHYAN M}   {4JK23CI006}{adithyan.m.r.no12\at gmail.com}{81472 39762}{76.6bp}
-\profilemember{mazin}   {MAZIN HAMEED} {4JK23CI029}{mazin.hameed456\at gmail.com}{81388 92584}{76.6bp}
-\profilemember{shaaz}   {SHAAZ OMAR}   {4JK23CI049}{shazomar041\at gmail.com}{90355 44406}{76.6bp}
+% photo hung from the top so it lines up with the first text line
+\newcommand{\topphoto}[2]{\raisebox{\dimexpr-\height+0.7\baselineskip\relax}{\includegraphics[width=#1]{#2}}}
 
-\vspace{0.3pt}
-\noindent\rule{\linewidth}{1pt}\par
-\vspace{12.8pt}
-{\centering\large\bfseries Project Guide\par}
-\vspace{21.3pt}
+% ---------------- PROJECT GUIDE ----------------
+{\centering\bfseries\normalsize Project Guide\par}
+\vspace{22pt}
 
 \noindent
-\begin{minipage}[c]{3.83cm}\centering
-  \includegraphics[width=85.3bp]{guide}%
-\end{minipage}\hspace{0.77cm}%
-\begin{minipage}[c]{\dimexpr\textwidth-3.83cm-0.77cm\relax}
-  \noindent{\large\bfseries Dr. Pradeep Udupa}
-    Dr. Pradeep Udupa is an Associate Professor in the
-    Department of CSE (AIML) at AJIET,
-    \mbox{Mangaluru}. He completed his M.Tech in 2009
-    and Ph.D. in 2023. He holds a Ph.D. and an M.Tech in Computer Science and Engineering and has over 18 years of teaching experience. His research area is Software Engineering and Testing. He has published around 7 papers in Scopus-indexed journals, including one in a Q1 journal, along with a Springer book chapter and 3 published patents.\par
+\begin{minipage}[t]{\leftcol}\centering
+  \topphoto{\guidephoto}{guide}%
+\end{minipage}\hspace{\colgap}%
+\begin{minipage}[t]{\dimexpr\textwidth-\leftcol-\colgap\relax}
+  \linespread{\lsp}\selectfont\normalsize
+  \textbf{Name:} Dr. Pradeep Udupa\par
+  \textbf{Designation:} Associate Professor\par
+  \textbf{Profile:} Dr. Pradeep Udupa is an Associate Professor in the Department of CSE (AIML) at AJIET, \mbox{Mangaluru}. He completed his M.Tech in 2009 and Ph.D. in 2023. He holds a Ph.D. and an M.Tech in Computer Science and Engineering and has over 18 years of teaching experience. His research area is Software Engineering and Testing. He has published around 7 papers in Scopus-indexed journals, including one in a Q1 journal, along with a Springer book chapter and 3 published patents.\par
   \textbf{Email:} pradeepudupa\at ajiet.edu.in\par
-  \textbf{WhatsApp:} 86181 09452\par
+  \textbf{Phone No:} 8618109452\par
 \end{minipage}
+
+\vspace{18pt}
+\noindent\rule{\linewidth}{0.4pt}\par
+\vspace{25pt}
+
+% ---------------- TEAM MEMBERS ----------------
+{\centering\bfseries\normalsize Team Members\par}
+\vspace{22pt}
+
+% {photo}{name}{USN}{email}{phone}
+\newcommand{\profilemember}[5]{%
+  \noindent
+  \begin{minipage}[t]{\leftcol}\centering
+    \topphoto{\memberphoto}{#1}%
+  \end{minipage}\hspace{\colgap}%
+  \begin{minipage}[t]{\dimexpr\textwidth-\leftcol-\colgap\relax}
+    \linespread{\lsp}\selectfont\normalsize
+    \textbf{Name:} #2\par
+    \textbf{USN:} #3\par
+    \textbf{Email:} #4\par
+    \textbf{Phone No:} #5\par
+  \end{minipage}\par\vspace{\membergap}}
+
+\profilemember{adithya} {Adithya Jayan}{4JK23CI005}{adi04jayan\at gmail.com}{7975032121}
+\profilemember{adithyan}{Adithyan M}   {4JK23CI006}{adithyan.m.r.no12\at gmail.com}{8147239762}
+\profilemember{mazin}   {Mazin Hameed} {4JK23CI029}{mazin.hameed456\at gmail.com}{8138892584}
+\profilemember{shaaz}   {Shaaz Omar}   {4JK23CI049}{shazomar041\at gmail.com}{9035544406}
+
+
 
 \end{document}
